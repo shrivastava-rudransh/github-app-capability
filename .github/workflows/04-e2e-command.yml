@@ -1,4 +1,4 @@
-name: 05 e2e command
+name: 04 e2e command
 
 on:
   issue_comment:

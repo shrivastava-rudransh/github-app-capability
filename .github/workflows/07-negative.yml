@@ -1,4 +1,4 @@
-name: 08 negative
+name: 07 negative
 
 on:
   workflow_dispatch: {}

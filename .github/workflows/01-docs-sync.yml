@@ -46,6 +46,7 @@ jobs:
         run: |
           mkdir -p target/content/capability
           rsync -a --delete source/docs/ target/content/capability/
+          echo "synced by run ${GITHUB_RUN_ID}" >> target/content/capability/index.md
 
       - name: Commit to target main
         env:

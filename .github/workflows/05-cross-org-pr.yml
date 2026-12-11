@@ -1,4 +1,4 @@
-name: 06 cross-org PR
+name: 05 cross-org PR
 
 on:
   workflow_dispatch:

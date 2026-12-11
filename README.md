@@ -13,48 +13,140 @@ Tests what a GitHub App can and can't do before moving victoriametrics-bot work 
 4. This repo:
    - Variables: `APP_CLIENT_ID`, `TARGET_REPO=github-app-target`, `EXTERNAL_OWNER=<your user>`, `EXTERNAL_REPO=github-app-external`.
    - Environment `app-key`: deployment branches and tags limited to `main` and tag `v*`. Secret `APP_PRIVATE_KEY` (the App's .pem) in this environment only.
-   - Settings > Actions > General: "Allow GitHub Actions to create and approve pull requests" (org and repo), for test 09.
+   - Settings > Actions > General: "Allow GitHub Actions to create and approve pull requests" (org and repo), for "00 setup" and test 08.
 5. `github-app-target`: ruleset on `main` requiring a pull request, bypass list: the App.
 
 ## Tests
 
-**01 docs sync** (vmdocs sync)
-- Run: edit `docs/index.md`, push to main.
-- Expect: commit on target main updating `content/capability/index.md`, by `<app>[bot]`, Verified.
+"App commit" means author `<app>[bot]` with a green Verified badge. Follow any run with:
 
-**02 build + 02 deploy test** (cloud deploy-test)
-- Run: push a non-docs change to main. Then on a feature branch, change a step in `02-deploy-test.yml` and dispatch "02 build" on that branch.
-- Expect: target `deploy/test/values.yaml` gets `master-<sha>`, then `dev-<sha>`, as direct commits by `<app>[bot]`. The deploy run triggered from the feature branch runs main's file, not your change. "02 build" passes its key check on every branch.
-- Also: remove the App from the target ruleset bypass list and push again. Expect the commit to be refused.
+```sh
+gh run watch -R shrivastava-rudransh/github-app-capability
+```
 
-**03 release PR** (cloud deploy-prod)
-- Run: push tag `v0.0.1`.
-- Expect: PR in target by `<app>[bot]`, Verified commit, target's `pr ci` runs on it.
+### 00 setup
 
-**04 sandbox PR** (operator sandbox)
-- Run: dispatch from main, then from another branch.
-- Expect: from main, a PR in target. From another branch, `build` runs and `pr` is rejected by the `app-key` environment.
+Creates branch `other` and a PR from it, used by tests 03, 04 and 07. Rerun to reset them.
 
-**05 e2e** (operator e2e-command)
-- Run: open any PR in this repo. Comment `/run-e2e`, then `/run-e2e-control`.
-- Expect: "05 e2e" runs for `run-e2e` (sender `<app>[bot]`) and does not run for `run-e2e-control` (added with GITHUB_TOKEN).
+```sh
+gh workflow run 00-setup.yml -R shrivastava-rudransh/github-app-capability
+```
 
-**06 cross-org PR** (operator operatorhub / close-pr)
-- Run: dispatch. Optionally open a PR in `<your user>/github-app-external` and pass its number.
-- Expect: green job. No token for your user account, PR into the external repo refused, closing its PR refused.
+### 01 docs sync (vmdocs, cloud test deploy)
 
-**07 pages with GITHUB_TOKEN** (helm-charts gh-pages)
-- Run: dispatch once to create `gh-pages`. Set Pages to "Deploy from a branch", `gh-pages`, `/`. Dispatch again.
-- Expect: green means a GITHUB_TOKEN push triggers a Pages build. Red means helm-charts publishing needs an App token.
+Needs the target ruleset from setup step 5.
 
-**08 negative**
-- Run: dispatch from main.
-- Expect: all jobs green. The App can't add workflow files, a token scoped to this repo can't write to target, a `contents: read` token can't write.
+Run:
 
-**08 env guard**
-- Run: dispatch from main, then from another branch.
-- Expect: runs on main, rejected on the other branch.
+```sh
+gh workflow run 01-docs-sync.yml -R shrivastava-rudransh/github-app-capability
+```
 
-**09 changelog PR with GITHUB_TOKEN** (datasources, helm-charts changelog, vmlicense)
-- Run: dispatch.
-- Expect: PR by `github-actions[bot]`, Verified commit, `pr ci` does not run on it.
+Check: latest target commit is the sync, by `<app>[bot]`, verified `true`.
+
+```sh
+gh api repos/shrivastava-rudransh/github-app-target/commits/main --jq '.commit.message, .author.login, .commit.verification.verified'
+```
+
+### 02 release PR (cloud prod release)
+
+Run:
+
+```sh
+gh workflow run 02-release-pr.yml -R shrivastava-rudransh/github-app-capability
+```
+
+Check: PR "release v0.0.<run number> to prod" by `<app>[bot]`, and "pr ci" ran on it (replace `<number>`):
+
+```sh
+gh pr list -R shrivastava-rudransh/github-app-target
+gh pr checks <number> -R shrivastava-rudransh/github-app-target
+```
+
+### 03 sandbox PR (operator sandbox)
+
+Run on main. Expect PR "sandbox: update operator <sha>" in the target:
+
+```sh
+gh workflow run 03-sandbox-pr.yml -R shrivastava-rudransh/github-app-capability
+gh pr list -R shrivastava-rudransh/github-app-target
+```
+
+Run on `other`. Expect `build` to pass and `pr` to be rejected ("not allowed to deploy to app-key"):
+
+```sh
+gh workflow run 03-sandbox-pr.yml -R shrivastava-rudransh/github-app-capability --ref other
+```
+
+### 04 e2e (operator /run-e2e)
+
+Comment `/run-e2e`. Expect a rocket reaction and a new "04 e2e" run logging `label run-e2e added by <app>[bot]`:
+
+```sh
+gh pr comment other -R shrivastava-rudransh/github-app-capability --body /run-e2e
+gh run list -R shrivastava-rudransh/github-app-capability --workflow 04-e2e.yml
+```
+
+Comment `/run-e2e-control`. Expect label `run-e2e-control` on the PR and no new "04 e2e" run:
+
+```sh
+gh pr comment other -R shrivastava-rudransh/github-app-capability --body /run-e2e-control
+gh run list -R shrivastava-rudransh/github-app-capability --workflow 04-e2e.yml
+```
+
+### 05 cross-org PR (OperatorHub)
+
+Optional: open a PR in `<your user>/github-app-external` in the UI and note its number.
+
+Run (drop `-f ...` if you skipped the PR). Expect a green run with every "Expect ..." step logging `refused, as expected`:
+
+```sh
+gh workflow run 05-cross-org-pr.yml -R shrivastava-rudransh/github-app-capability -f external_pr=<number>
+```
+
+### 06 Pages with GITHUB_TOKEN (helm-charts publishing)
+
+First run creates `gh-pages` and fails waiting for a build. That's expected:
+
+```sh
+gh workflow run 06-pages-github-token.yml -R shrivastava-rudransh/github-app-capability
+```
+
+Enable Pages from `gh-pages`, then run again:
+
+```sh
+gh api -X POST repos/shrivastava-rudransh/github-app-capability/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
+gh workflow run 06-pages-github-token.yml -R shrivastava-rudransh/github-app-capability
+```
+
+Green: a GITHUB_TOKEN push triggers a Pages build. Red: helm-charts publishing needs an App token.
+
+### 07 negative
+
+Expect all three jobs green:
+
+```sh
+gh workflow run 07-negative.yml -R shrivastava-rudransh/github-app-capability
+```
+
+Expect green on main, rejected on `other`:
+
+```sh
+gh workflow run 07-env-guard.yml -R shrivastava-rudransh/github-app-capability
+gh workflow run 07-env-guard.yml -R shrivastava-rudransh/github-app-capability --ref other
+```
+
+### 08 changelog PR with GITHUB_TOKEN (datasources, helm-charts changelog, vmlicense)
+
+Run:
+
+```sh
+gh workflow run 08-changelog-pr-github-token.yml -R shrivastava-rudransh/github-app-capability
+```
+
+Check: PR "Automatic CHANGELOG update" by `github-actions[bot]`, and no "pr ci" run on it (replace `<number>`):
+
+```sh
+gh pr list -R shrivastava-rudransh/github-app-capability
+gh pr checks <number> -R shrivastava-rudransh/github-app-capability
+```

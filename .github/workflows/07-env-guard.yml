@@ -1,4 +1,4 @@
-name: 08 env guard
+name: 07 env guard
 
 on:
   workflow_dispatch: {}

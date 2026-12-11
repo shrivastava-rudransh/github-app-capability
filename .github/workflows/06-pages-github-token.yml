@@ -1,4 +1,4 @@
-name: 07 pages with GITHUB_TOKEN
+name: 06 pages with GITHUB_TOKEN
 
 on:
   workflow_dispatch: {}

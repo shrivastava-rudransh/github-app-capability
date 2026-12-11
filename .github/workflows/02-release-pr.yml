@@ -1,40 +1,20 @@
-name: 04 sandbox PR
+name: 02 release PR
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch: {}
 
 permissions: {}
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build image (pretend)
-        id: tag
-        run: echo "tag=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-
-  pr:
-    needs: build
+  release-pr:
     runs-on: ubuntu-latest
     environment: app-key
     permissions:
       contents: read
     steps:
-      - name: Validate tag
-        env:
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          [[ "$TAG" =~ ^[0-9a-f]{7,12}$ ]] || { echo "::error::bad tag '$TAG'"; exit 1; }
-
       - name: Create App token for target
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
@@ -54,11 +34,11 @@ jobs:
           path: target
           persist-credentials: false
 
-      - name: Write sandbox tag
-        env:
-          TAG: ${{ needs.build.outputs.tag }}
+      - name: Write release tag
         run: |
-          sed -i "s/^tag: .*/tag: ${TAG}/" target/sandbox/operator.yaml
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version=$GITHUB_REF_NAME; else version="v0.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          sed -i "s/^tag: .*/tag: ${version}/" target/deploy/prod/values.yaml
 
       - name: Open PR in target
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1  # v8.1.1
@@ -66,8 +46,8 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           path: target
           sign-commits: true
-          branch: sandbox-operator-update
+          branch: release-${{ env.VERSION }}
           delete-branch: true
-          commit-message: "sandbox: update operator ${{ needs.build.outputs.tag }}"
-          title: "sandbox: update operator ${{ needs.build.outputs.tag }}"
-          body: "Opened by test 04 from ${{ github.repository }}@${{ github.sha }}"
+          commit-message: "release ${{ env.VERSION }} to prod"
+          title: "release ${{ env.VERSION }} to prod"
+          body: "Opened by test 02 from ${{ github.repository }}@${{ github.sha }}"

@@ -1,4 +1,4 @@
-name: 09 changelog PR with GITHUB_TOKEN
+name: 08 changelog PR with GITHUB_TOKEN
 
 on:
   workflow_dispatch: {}
@@ -29,4 +29,4 @@ jobs:
           add-paths: CHANGELOG.md
           commit-message: "Automatic CHANGELOG update"
           title: "Automatic CHANGELOG update"
-          body: "Opened by test 09 with GITHUB_TOKEN"
+          body: "Opened by test 08 with GITHUB_TOKEN"
