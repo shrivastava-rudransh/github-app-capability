@@ -1,0 +1,51 @@
+name: 07 pages with GITHUB_TOKEN
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Push to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git checkout gh-pages
+          else
+            git checkout --orphan gh-pages
+            git rm -rf --quiet .
+          fi
+          echo "<p>run ${GITHUB_RUN_ID} at $(date -u +%FT%TZ)</p>" > index.html
+          git add index.html
+          git commit -m "pages test run ${GITHUB_RUN_ID}"
+          git push origin gh-pages
+          echo "PUSHED=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Wait for a Pages build of that commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 30); do
+            sleep 10
+            build=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '"\(.commit) \(.status) \(.pusher.login)"' || true)
+            echo "latest build: $build"
+            if [[ "$build" == "$PUSHED"* ]]; then
+              echo "Pages built the GITHUB_TOKEN push"
+              exit 0
+            fi
+          done
+          echo "::error::no Pages build for $PUSHED after 5 minutes"
+          exit 1

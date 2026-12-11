@@ -1,0 +1,20 @@
+name: 05 e2e
+
+on:
+  pull_request:
+    types:
+      - labeled
+
+permissions: {}
+
+jobs:
+  e2e:
+    if: github.event.label.name == 'run-e2e' || github.event.label.name == 'run-e2e-control'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Report
+        env:
+          LABEL: ${{ github.event.label.name }}
+          SENDER: ${{ github.event.sender.login }}
+        run: echo "label $LABEL added by $SENDER"
