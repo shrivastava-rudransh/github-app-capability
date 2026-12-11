@@ -1,0 +1,93 @@
+name: 05 cross-org PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      external_pr:
+        description: Number of an open PR in the external repo to try closing (optional)
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  cross-org:
+    runs-on: ubuntu-latest
+    environment: app-key
+    permissions: {}
+    env:
+      FORK: ${{ github.repository_owner }}/${{ vars.EXTERNAL_REPO }}
+      UPSTREAM: ${{ vars.EXTERNAL_OWNER }}/${{ vars.EXTERNAL_REPO }}
+      BRANCH: poc-cross-org-${{ github.run_id }}
+    steps:
+      - name: Try App token for the external owner (App not installed there)
+        id: external-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ vars.EXTERNAL_OWNER }}
+          repositories: ${{ vars.EXTERNAL_REPO }}
+
+      - name: Expect no token for the external owner
+        env:
+          OUTCOME: ${{ steps.external-token.outcome }}
+        run: |
+          if [[ "$OUTCOME" == "success" ]]; then
+            echo "::error::UNEXPECTED: got a token for $UPSTREAM"
+            exit 1
+          fi
+          echo "refused, as expected"
+
+      - name: Create App token for the fork
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          repositories: ${{ vars.EXTERNAL_REPO }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Push a branch to the fork
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          base=$(gh api "repos/$FORK" --jq .default_branch)
+          sha=$(gh api "repos/$FORK/git/ref/heads/$base" --jq .object.sha)
+          gh api "repos/$FORK/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$sha"
+          gh api -X PUT "repos/$FORK/contents/poc-cross-org.txt" \
+            -f message="poc cross-org" \
+            -f content="$(printf 'run %s\n' "$GITHUB_RUN_ID" | base64 -w0)" \
+            -f branch="$BRANCH"
+          echo "BASE=$(gh api "repos/$UPSTREAM" --jq .default_branch)" >> "$GITHUB_ENV"
+
+      - name: Expect PR into the external repo to fail
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ORG: ${{ github.repository_owner }}
+        run: |
+          if gh api "repos/$UPSTREAM/pulls" -f title="poc cross-org" -f head="$ORG:$BRANCH" -f base="$BASE"; then
+            echo "::error::UNEXPECTED: PR created in $UPSTREAM"
+            exit 1
+          fi
+          echo "refused, as expected"
+
+      - name: Expect closing a PR in the external repo to fail
+        if: inputs.external_pr != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ inputs.external_pr }}
+        run: |
+          if gh api -X PATCH "repos/$UPSTREAM/pulls/$PR" -f state=closed; then
+            echo "::error::UNEXPECTED: closed PR $PR in $UPSTREAM"
+            exit 1
+          fi
+          echo "refused, as expected"
+
+      - name: Delete the fork branch
+        if: always() && steps.app-token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh api -X DELETE "repos/$FORK/git/refs/heads/$BRANCH" || true

@@ -1,0 +1,53 @@
+name: 04 e2e command
+
+on:
+  issue_comment:
+    types:
+      - created
+
+permissions: {}
+
+jobs:
+  app-label:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.body == '/run-e2e' &&
+      (contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) ||
+       github.event.comment.user.login == github.event.issue.user.login)
+    runs-on: ubuntu-latest
+    environment: app-key
+    permissions: {}
+    steps:
+      - name: Create App token for this repo
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-issues: write
+
+      - name: Re-add run-e2e label
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/run-e2e" || true
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=run-e2e'
+          gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content=rocket
+
+  control-label:
+    if: github.event.issue.pull_request && github.event.comment.body == '/run-e2e-control'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Re-add run-e2e-control label with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/run-e2e-control" || true
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=run-e2e-control'

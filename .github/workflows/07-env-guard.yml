@@ -1,0 +1,17 @@
+name: 07 env guard
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    environment: app-key
+    permissions: {}
+    steps:
+      - name: Report
+        env:
+          KEY: ${{ secrets.APP_PRIVATE_KEY }}
+        run: echo "ran on $GITHUB_REF, key length ${#KEY}"

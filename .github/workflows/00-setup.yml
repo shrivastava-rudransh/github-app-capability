@@ -1,0 +1,33 @@
+name: 00 setup
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  other-branch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Reset branch other to main with one change, open PR other -> main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/other" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/other" -f sha="$main" -F force=true
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/other -f sha="$main"
+          fi
+          file_sha=$(gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=other" --jq .sha)
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md" \
+            -f message="other: change for test PR" \
+            -f content="$(printf '# Changelog\n\n## tip\n\n- other branch, run %s\n' "$GITHUB_RUN_ID" | base64 -w0)" \
+            -f sha="$file_sha" \
+            -f branch=other
+          if [[ -z $(gh pr list --repo "$GITHUB_REPOSITORY" --head other --state open --json number --jq '.[].number') ]]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" --head other --base main --title "test PR for 04 e2e" --body "Comment /run-e2e or /run-e2e-control."
+          fi

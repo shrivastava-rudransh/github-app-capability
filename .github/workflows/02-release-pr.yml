@@ -1,0 +1,53 @@
+name: 02 release PR
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    environment: app-key
+    permissions:
+      contents: read
+    steps:
+      - name: Create App token for target
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          repositories: ${{ vars.TARGET_REPO }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+          path: target
+          persist-credentials: false
+
+      - name: Write release tag
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version=$GITHUB_REF_NAME; else version="v0.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          sed -i "s/^tag: .*/tag: ${version}/" target/deploy/prod/values.yaml
+
+      - name: Open PR in target
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1  # v8.1.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          path: target
+          sign-commits: true
+          branch: release-${{ env.VERSION }}
+          delete-branch: true
+          commit-message: "release ${{ env.VERSION }} to prod"
+          title: "release ${{ env.VERSION }} to prod"
+          body: "Opened by test 02 from ${{ github.repository }}@${{ github.sha }}"

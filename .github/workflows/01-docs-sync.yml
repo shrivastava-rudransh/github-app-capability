@@ -1,0 +1,57 @@
+name: 01 docs sync
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - ".github/workflows/01-docs-sync.yml"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    environment: app-key
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: source
+          persist-credentials: false
+
+      - name: Create App token for target
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          repositories: ${{ vars.TARGET_REPO }}
+          permission-contents: write
+
+      - name: Checkout target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+          path: target
+          persist-credentials: false
+
+      - name: Copy docs
+        run: |
+          mkdir -p target/content/capability
+          rsync -a --delete source/docs/ target/content/capability/
+          echo "synced by run ${GITHUB_RUN_ID}" >> target/content/capability/index.md
+
+      - name: Commit to target main
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TARGET: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          source/.github/api-commit.sh "$TARGET" main "sync docs with ${GITHUB_REPOSITORY} commit: ${SHORT_SHA:0:7}" target

@@ -1,0 +1,73 @@
+name: 03 sandbox PR
+
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image (pretend)
+        id: tag
+        run: echo "tag=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+  pr:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: app-key
+    permissions:
+      contents: read
+    steps:
+      - name: Validate tag
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^[0-9a-f]{7,12}$ ]] || { echo "::error::bad tag '$TAG'"; exit 1; }
+
+      - name: Create App token for target
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          repositories: ${{ vars.TARGET_REPO }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout target
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
+          ref: main
+          token: ${{ steps.app-token.outputs.token }}
+          path: target
+          persist-credentials: false
+
+      - name: Write sandbox tag
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          sed -i "s/^tag: .*/tag: ${TAG}/" target/sandbox/component.yaml
+
+      - name: Open PR in target
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1  # v8.1.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          path: target
+          sign-commits: true
+          branch: sandbox-component-update
+          delete-branch: true
+          commit-message: "sandbox: update component ${{ needs.build.outputs.tag }}"
+          title: "sandbox: update component ${{ needs.build.outputs.tag }}"
+          body: "Opened by test 03 from ${{ github.repository }}@${{ github.sha }}"
