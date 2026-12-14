@@ -49,9 +49,11 @@ jobs:
           echo "synced by run ${GITHUB_RUN_ID}" >> target/content/capability/index.md
 
       - name: Commit to target main
+        uses: planetscale/ghcommit-action@a6b150b81dca5dd027baa898604418eec9e11465  # v0.2.22
+        with:
+          commit_message: "sync docs with ${{ github.repository }} commit: ${{ github.sha }}"
+          repo: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
+          branch: main
+          repository: target
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TARGET: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
-          SHORT_SHA: ${{ github.sha }}
-        run: |
-          source/.github/api-commit.sh "$TARGET" main "sync docs with ${GITHUB_REPOSITORY} commit: ${SHORT_SHA:0:7}" target
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
