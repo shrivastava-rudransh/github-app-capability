@@ -37,14 +37,13 @@ jobs:
       - name: Try to commit it
         id: commit
         continue-on-error: true
-        uses: planetscale/ghcommit-action@a6b150b81dca5dd027baa898604418eec9e11465  # v0.2.22
+        uses: shrivastava-rudransh/gh-commit-action@8b8625894e20cd04cb3231d8573244bec7110034  # v0.0.2
         with:
-          commit_message: "add workflow"
-          repo: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
           branch: main
-          repository: target
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          commit-message: "add workflow"
+          path: target
+          repository: ${{ github.repository_owner }}/${{ vars.TARGET_REPO }}
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Expect the commit to be refused
         env:
